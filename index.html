@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Universal Rich Content to JSON Creator</title>
+  <title>Universal Rich Content & Image-to-JSON Creator</title>
+  <!-- Free Client-Side OCR Engine (Runs 100% in Browser on GitHub Pages) -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
     :root {
       --bg: #0f172a;
@@ -14,6 +16,7 @@
       --accent: #3b82f6;
       --accent-hover: #2563eb;
       --success: #10b981;
+      --warn: #f59e0b;
     }
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body {
@@ -34,7 +37,7 @@
       flex-wrap: wrap;
       gap: 1rem;
     }
-    header h1 { margin: 0; font-size: 1.2rem; }
+    header h1 { margin: 0; font-size: 1.15rem; }
     .container {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -98,10 +101,16 @@
       border-top: 1px solid var(--border);
       background: rgba(59, 130, 246, 0.1);
       display: flex;
-      align-items: center;
-      justify-content: space-between;
+      flex-direction: column;
       gap: 0.5rem;
       font-size: 0.85rem;
+    }
+    .drop-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
     }
     .btn-primary {
       background: var(--accent);
@@ -115,6 +124,7 @@
     }
     .btn-primary:hover { background: var(--accent-hover); }
     .btn-success { background: var(--success); }
+    .btn-warn { background: var(--warn); color: #0f172a; }
     textarea {
       flex: 1;
       min-height: 360px;
@@ -128,12 +138,12 @@
       resize: none;
       outline: none;
     }
-    .tabs { display: flex; gap: 0.5rem; }
+    .tabs { display: flex; gap: 0.4rem; flex-wrap: wrap; }
     .tab-btn {
       background: transparent;
       border: 1px solid var(--border);
       color: var(--muted);
-      padding: 0.25rem 0.65rem;
+      padding: 0.25rem 0.6rem;
       border-radius: 5px;
       cursor: pointer;
       font-size: 0.8rem;
@@ -151,23 +161,33 @@
       color: #111827;
       overflow-y: auto;
     }
+    #statusBanner {
+      display: none;
+      padding: 0.5rem 1rem;
+      background: #1e3a8a;
+      color: #bfdbfe;
+      font-size: 0.82rem;
+      border-bottom: 1px solid var(--border);
+    }
   </style>
 </head>
 <body>
 
 <header>
-  <h1>Rich Content & Media → JSON Creator</h1>
+  <h1>Rich Content & Flyer Image → JSON Creator</h1>
   <div style="display:flex; gap:0.5rem;">
     <button class="btn-primary" onclick="clearEditor()">Clear Canvas</button>
     <button class="btn-primary btn-success" id="copyBtn" onclick="copyJSON()">Copy JSON Code</button>
   </div>
 </header>
 
+<div id="statusBanner"></div>
+
 <div class="container">
   <!-- LEFT: VISUAL EDITOR & UPLOADER -->
   <div class="card">
     <div class="card-header">
-      <span>1. Paste Rich Text, Style, or Upload Media</span>
+      <span>1. Design Canvas (Paste Rich Text or Upload Image)</span>
       <span style="font-size:0.75rem; color:var(--muted);">Auto-syncs to JSON</span>
     </div>
 
@@ -201,12 +221,20 @@
     </div>
 
     <div id="editor" contenteditable="true" oninput="generateJSON()">
-      <p>Clear this text or paste your rich text / drop images here...</p>
+      <p>Paste rich text here, or upload an image below...</p>
     </div>
 
     <div class="drop-bar">
-      <span>Upload pictures, PDFs, or other files:</span>
-      <input type="file" id="fileInput" multiple onchange="handleFiles(this.files)" style="max-width:220px;" />
+      <div class="drop-row">
+        <span><b>Upload File/Image:</b></span>
+        <input type="file" id="fileInput" multiple onchange="handleFiles(this.files)" style="max-width:220px;" />
+      </div>
+      <div class="drop-row">
+        <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+          <input type="checkbox" id="extractTextToggle" checked />
+          <span>Extract text, colors & layout from uploaded images into JSON</span>
+        </label>
+      </div>
     </div>
   </div>
 
@@ -221,7 +249,7 @@
       <span id="sizeBadge" style="font-size:0.75rem; color:var(--muted);">0 KB</span>
     </div>
 
-    <textarea id="jsonOutput" readonly></textarea>
+    <textarea id="jsonOutput" oninput="renderFromManualJSONEdit()"></textarea>
     <div id="previewPane"></div>
     <textarea id="snippetOutput" readonly style="display:none; color:#a7f3d0;"></textarea>
   </div>
@@ -233,11 +261,12 @@
   const previewPane = document.getElementById('previewPane');
   const snippetOutput = document.getElementById('snippetOutput');
   const sizeBadge = document.getElementById('sizeBadge');
+  const statusBanner = document.getElementById('statusBanner');
 
-  snippetOutput.value = `<!-- 1. Add this container where you want the design to appear -->
+  snippetOutput.value = `<!-- 1. Place this div where you want the design to appear on your webpage -->
 <div id="rendered-content"></div>
 
-<!-- 2. Add this script to render your copied JSON with exact styles & images -->
+<!-- 2. Paste your copied JSON into pageData below -->
 <script>
   const pageData = PASTE_YOUR_COPIED_JSON_HERE;
 
@@ -255,6 +284,15 @@
 
   renderDesignFromJSON(pageData, "rendered-content");
 <\/script>`;
+
+  function setStatus(msg) {
+    if (!msg) {
+      statusBanner.style.display = 'none';
+      return;
+    }
+    statusBanner.style.display = 'block';
+    statusBanner.textContent = msg;
+  }
 
   function fmt(command, value = null) {
     document.execCommand(command, false, value);
@@ -280,15 +318,21 @@
   });
 
   function handleFiles(files) {
+    const shouldExtract = document.getElementById('extractTextToggle').checked;
+
     Array.from(files).forEach(file => {
       const reader = new FileReader();
-      reader.onload = (e) => {
+      reader.onload = async (e) => {
         const dataUrl = e.target.result;
         if (file.type.startsWith('image/')) {
-          compressImage(dataUrl, (optimizedUrl) => {
-            insertAtCursor(`<img src="${optimizedUrl}" alt="${file.name}" style="max-width:100%; border-radius:6px;" />`);
-            generateJSON();
-          });
+          if (shouldExtract) {
+            await convertFlyerImageToRichCard(dataUrl, file.name);
+          } else {
+            compressImage(dataUrl, (optimizedUrl) => {
+              insertAtCursor(`<img src="${optimizedUrl}" alt="${file.name}" style="max-width:100%; border-radius:6px;" />`);
+              generateJSON();
+            });
+          }
         } else {
           insertAtCursor(
             `<p><a href="${dataUrl}" download="${file.name}" style="display:inline-block;padding:8px 12px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:6px;color:#0f172a;text-decoration:none;">📎 ${file.name} (${(file.size/1024).toFixed(1)} KB)</a></p>`
@@ -300,7 +344,92 @@
     });
   }
 
-  // Convert images to lightweight WebP (max 900px width) to keep JSON ultra-compact
+  // Extract dominant border/background colors & OCR text from an uploaded flyer image
+  async function convertFlyerImageToRichCard(dataUrl, fileName) {
+    setStatus(`Scanning "${fileName}" for text, colors, and layout... (takes ~3-5 seconds)`);
+
+    try {
+      // 1. Sample colors from image edges & center
+      const colors = await extractImagePalette(dataUrl);
+
+      // 2. Run OCR (English + Hindi/Devanagari)
+      const worker = await Tesseract.createWorker(['eng', 'hin']);
+      const ret = await worker.recognize(dataUrl);
+      await worker.terminate();
+
+      const lines = ret.data.lines
+        .map(l => l.text.trim())
+        .filter(t => t.length > 1);
+
+      // 3. Build styled HTML card matching the flyer's colors & extracted text
+      const formattedLines = lines.map((line, idx) => {
+        if (idx === 0 || idx === 1) {
+          return `<h3 style="color:${colors.accent}; margin:6px 0; font-weight:700; letter-spacing:1px;">${escapeHtml(line)}</h3>`;
+        }
+        if (line.includes('“') || line.includes('"') || line.length < 28 && idx >= 2 && idx <= 4) {
+          return `<h1 style="color:${colors.darkText}; margin:14px 0; font-size:28px; font-weight:800;">${escapeHtml(line)}</h1>`;
+        }
+        return `<p style="color:${colors.darkText}; margin:6px 0; font-size:16px;">${escapeHtml(line)}</p>`;
+      }).join('\n');
+
+      const cardHtml = `
+<div style="border: 6px double ${colors.accent}; background-color: ${colors.bg}; padding: 28px 20px; border-radius: 12px; text-align: center; max-width: 650px; margin: 12px auto; font-family: Georgia, serif;">
+  ${formattedLines || '<p>No readable text detected in image.</p>'}
+</div>`;
+
+      editor.innerHTML = cardHtml;
+      generateJSON();
+      setStatus('');
+    } catch (err) {
+      console.error(err);
+      setStatus('OCR scan failed; inserting as standard image instead.');
+      compressImage(dataUrl, (optimizedUrl) => {
+        insertAtCursor(`<img src="${optimizedUrl}" alt="${fileName}" style="max-width:100%;" />`);
+        generateJSON();
+      });
+    }
+  }
+
+  function extractImagePalette(dataUrl) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 100;
+        canvas.height = 100;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, 100, 100);
+
+        // Sample border color near top-left edge (x=4, y=4)
+        const borderPixel = ctx.getImageData(4, 4, 1, 1).data;
+        // Sample inner background near center-left (x=15, y=50)
+        const bgPixel = ctx.getImageData(15, 50, 1, 1).data;
+
+        const toHex = (r, g, b) => '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
+        const isWhite = (r, g, b) => r > 240 && g > 240 && b > 240;
+
+        const accent = isWhite(borderPixel[0], borderPixel[1], borderPixel[2])
+          ? '#1da1b8'
+          : toHex(borderPixel[0], borderPixel[1], borderPixel[2]);
+
+        const bg = toHex(bgPixel[0], bgPixel[1], bgPixel[2]);
+
+        resolve({
+          accent,
+          bg: isWhite(bgPixel[0], bgPixel[1], bgPixel[2]) ? '#ffffff' : bg,
+          darkText: '#2c1e16'
+        });
+      };
+      img.src = dataUrl;
+    });
+  }
+
+  function escapeHtml(str) {
+    return str.replace(/[&<>"']/g, m => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[m]);
+  }
+
   function compressImage(dataUrl, callback) {
     const img = new Image();
     img.onload = () => {
@@ -321,7 +450,6 @@
     document.execCommand('insertHTML', false, html);
   }
 
-  // Deduplicate Base64 assets so each file is only stored once in JSON
   function generateJSON() {
     const clone = editor.cloneNode(true);
     const assets = {};
@@ -342,28 +470,25 @@
     });
 
     const blocks = [];
-    clone.childNodes.forEach((node) => {
+    const targetNodes = clone.children.length === 1 && clone.children[0].tagName === 'DIV'
+      ? clone.children[0].childNodes
+      : clone.childNodes;
+
+    targetNodes.forEach((node) => {
       if (node.nodeType === Node.ELEMENT_NODE) {
         blocks.push({
           tag: node.tagName.toLowerCase(),
-          text: node.innerText || '',
+          text: node.innerText.trim(),
           styles: node.getAttribute('style') || '',
           html: node.outerHTML
-        });
-      } else if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) {
-        blocks.push({
-          tag: 'p',
-          text: node.textContent.trim(),
-          styles: '',
-          html: `<p>${node.textContent.trim()}</p>`
         });
       }
     });
 
     const payload = {
-      version: "1.1",
+      version: "2.0",
       generatedAt: new Date().toISOString(),
-      html: clone.innerHTML,
+      html: clone.innerHTML.trim(),
       assets: assets,
       blocks: blocks
     };
@@ -372,6 +497,23 @@
     jsonOutput.value = formatted;
     previewPane.innerHTML = editor.innerHTML;
     sizeBadge.textContent = `${(new Blob([formatted]).size / 1024).toFixed(1)} KB`;
+  }
+
+  // Allows pasting ANY JSON into the right panel to test live webpage rendering
+  function renderFromManualJSONEdit() {
+    try {
+      const parsed = JSON.parse(jsonOutput.value);
+      let finalHtml = parsed.html || '';
+      if (parsed.assets) {
+        Object.entries(parsed.assets).forEach(([key, dataUrl]) => {
+          finalHtml = finalHtml.replaceAll(`{{${key}}}`, dataUrl);
+        });
+      }
+      previewPane.innerHTML = finalHtml;
+      editor.innerHTML = finalHtml;
+    } catch (e) {
+      // Ignore incomplete JSON while user is typing/pasting
+    }
   }
 
   function switchTab(tab) {
