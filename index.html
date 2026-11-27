@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Universal Rich Content to JSON Creator</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --success: #10b981;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+    header {
+      padding: 1rem 1.5rem;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+    header h1 { margin: 0; font-size: 1.2rem; }
+    .container {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+      padding: 1rem;
+      flex: 1;
+    }
+    @media (max-width: 900px) {
+      .container { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .card-header {
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: rgba(15, 23, 42, 0.4);
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+      padding: 0.5rem;
+      background: #0f172a;
+      border-bottom: 1px solid var(--border);
+    }
+    .toolbar button, .toolbar select, .toolbar input[type="color"] {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 0.35rem 0.6rem;
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+    .toolbar button:hover { background: var(--border); }
+    .toolbar input[type="color"] { padding: 0; width: 32px; height: 28px; }
+    #editor {
+      flex: 1;
+      min-height: 360px;
+      padding: 1.25rem;
+      background: #ffffff;
+      color: #111827;
+      overflow-y: auto;
+      outline: none;
+      line-height: 1.6;
+    }
+    #editor img { max-width: 100%; height: auto; border-radius: 6px; margin: 8px 0; }
+    .drop-bar {
+      padding: 0.75rem 1rem;
+      border-top: 1px solid var(--border);
+      background: rgba(59, 130, 246, 0.1);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      font-size: 0.85rem;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: white;
+      border: none;
+      padding: 0.45rem 0.9rem;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.85rem;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-success { background: var(--success); }
+    textarea {
+      flex: 1;
+      min-height: 360px;
+      width: 100%;
+      background: #0b1120;
+      color: #38bdf8;
+      border: none;
+      padding: 1rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.82rem;
+      resize: none;
+      outline: none;
+    }
+    .tabs { display: flex; gap: 0.5rem; }
+    .tab-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 0.25rem 0.65rem;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 0.8rem;
+    }
+    .tab-btn.active {
+      background: var(--accent);
+      color: white;
+      border-color: var(--accent);
+    }
+    #previewPane {
+      display: none;
+      flex: 1;
+      padding: 1.25rem;
+      background: #ffffff;
+      color: #111827;
+      overflow-y: auto;
+    }
+    .attachment-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      margin: 6px 0;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      color: #0f172a;
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Rich Content & Media → JSON Creator</h1>
+  <div style="display:flex; gap:0.5rem;">
+    <button class="btn-primary" onclick="clearEditor()">Clear Canvas</button>
+    <button class="btn-primary btn-success" id="copyBtn" onclick="copyJSON()">Copy JSON Code</button>
+  </div>
+</header>
+
+<div class="container">
+  <!-- LEFT: VISUAL EDITOR & UPLOADER -->
+  <div class="card">
+    <div class="card-header">
+      <span>1. Paste Rich Text, Style, or Upload Media</span>
+      <span style="font-size:0.75rem; color:var(--muted);">Auto-syncs to JSON</span>
+    </div>
+
+    <div class="toolbar">
+      <button onclick="fmt('bold')" title="Bold"><b>B</b></button>
+      <button onclick="fmt('italic')" title="Italic"><i>I</i></button>
+      <button onclick="fmt('underline')" title="Underline"><u>U</u></button>
+      <select onchange="fmt('formatBlock', this.value); this.value='';">
+        <option value="">Heading</option>
+        <option value="H1">H1 Title</option>
+        <option value="H2">H2 Subtitle</option>
+        <option value="H3">H3 Section</option>
+        <option value="P">Paragraph</option>
+      </select>
+      <select onchange="fmt('fontSize', this.value); this.value='';">
+        <option value="">Size</option>
+        <option value="2">Small</option>
+        <option value="3">Normal</option>
+        <option value="5">Large</option>
+        <option value="6">XL</option>
+      </select>
+      <label title="Text Color" style="display:flex;align-items:center;gap:4px;font-size:0.75rem;">
+        Text <input type="color" value="#111827" onchange="fmt('foreColor', this.value)" />
+      </label>
+      <label title="Highlight Color" style="display:flex;align-items:center;gap:4px;font-size:0.75rem;">
+        Bg <input type="color" value="#fef08a" onchange="fmt('hiliteColor', this.value)" />
+      </label>
+      <button onclick="fmt('justifyLeft')">Left</button>
+      <button onclick="fmt('justifyCenter')">Center</button>
+      <button onclick="fmt('insertUnorderedList')">• List</button>
+    </div>
+
+    <div id="editor" contenteditable="true" oninput="generateJSON()">
+      <h2 style="color: #1d4ed8;">Sample Heading</h2>
+      <p>Paste formatted text directly from Word, Google Docs, or any webpage—or drag and drop <b>images, PDFs, or files</b> right here.</p>
+    </div>
+
+    <div class="drop-bar">
+      <span>Upload pictures, PDFs, or other files:</span>
+      <input type="file" id="fileInput" multiple onchange="handleFiles(this.files)" style="max-width:220px;" />
+    </div>
+  </div>
+
+  <!-- RIGHT: JSON OUTPUT & LIVE RENDER PREVIEW -->
+  <div class="card">
+    <div class="card-header">
+      <div class="tabs">
+        <button class="tab-btn active" id="tabJson" onclick="switchTab('json')">JSON Output</button>
+        <button class="tab-btn" id="tabPreview" onclick="switchTab('preview')">Live Webpage Render</button>
+        <button class="tab-btn" id="tabSnippet" onclick="switchTab('snippet')">Website Renderer Code</button>
+      </div>
+      <span id="sizeBadge" style="font-size:0.75rem; color:var(--muted);">0 KB</span>
+    </div>
+
+    <textarea id="jsonOutput" readonly></textarea>
+    <div id="previewPane"></div>
+    <textarea id="snippetOutput" readonly style="display:none; color:#a7f3d0;"></textarea>
+  </div>
+</div>
+
+<script>
+  const editor = document.getElementById('editor');
+  const jsonOutput = document.getElementById('jsonOutput');
+  const previewPane = document.getElementById('previewPane');
+  const snippetOutput = document.getElementById('snippetOutput');
+  const sizeBadge = document.getElementById('sizeBadge');
+
+  // Website renderer snippet users paste once into their target site
+  snippetOutput.value = `<!-- 1. Add this container where you want the design to appear -->
+<div id="rendered-content"></div>
+
+<!-- 2. Add this script to render your copied JSON with exact styles & images -->
+<script>
+  const pageData = PASTE_YOUR_COPIED_JSON_HERE;
+
+  function renderDesignFromJSON(data, targetElementId) {
+    const container = document.getElementById(targetElementId);
+    if (!container || !data || !data.html) return;
+    container.innerHTML = data.html;
+  }
+
+  renderDesignFromJSON(pageData, "rendered-content");
+<\/script>`;
+
+  function fmt(command, value = null) {
+    document.execCommand(command, false, value);
+    editor.focus();
+    generateJSON();
+  }
+
+  // Handle drag & drop directly into editor
+  editor.addEventListener('dragover', (e) => e.preventDefault());
+  editor.addEventListener('drop', (e) => {
+    e.preventDefault();
+    if (e.dataTransfer.files.length) {
+      handleFiles(e.dataTransfer.files);
+    }
+  });
+
+  // Handle pasted images from clipboard
+  editor.addEventListener('paste', (e) => {
+    const items = (e.clipboardData || e.originalEvent.clipboardData).items;
+    for (const item of items) {
+      if (item.kind === 'file') {
+        e.preventDefault();
+        handleFiles([item.getAsFile()]);
+      }
+    }
+    setTimeout(generateJSON, 50);
+  });
+
+  function handleFiles(files) {
+    Array.from(files).forEach(file => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const dataUrl = e.target.result;
+        if (file.type.startsWith('image/')) {
+          compressImage(dataUrl, file.type, (optimizedUrl) => {
+            insertAtCursor(`<img src="${optimizedUrl}" alt="${file.name}" style="max-width:100%; border-radius:6px;" />`);
+            generateJSON();
+          });
+        } else {
+          // Non-image files (PDF, DOCX, CSV, etc.) become downloadable embedded links
+          insertAtCursor(
+            `<p><a class="attachment-pill" href="${dataUrl}" download="${file.name}" style="display:inline-block;padding:8px 12px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:6px;color:#0f172a;text-decoration:none;">📎 ${file.name} (${(file.size/1024).toFixed(1)} KB)</a></p>`
+          );
+          generateJSON();
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // Resize huge photos slightly so JSON stays fast and lightweight for GitHub/web
+  function compressImage(dataUrl, mimeType, callback) {
+    const img = new Image();
+    img.onload = () => {
+      const maxWidth = 1200;
+      if (img.width <= maxWidth) return callback(dataUrl);
+      const canvas = document.createElement('canvas');
+      const scale = maxWidth / img.width;
+      canvas.width = maxWidth;
+      canvas.height = img.height * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      callback(canvas.toDataURL(mimeType === 'image/png' ? 'image/png' : 'image/jpeg', 0.85));
+    };
+    img.src = dataUrl;
+  }
+
+  function insertAtCursor(html) {
+    editor.focus();
+    document.execCommand('insertHTML', false, html);
+  }
+
+  // Convert editor DOM into structured JSON + exact visual HTML
+  function generateJSON() {
+    const blocks = [];
+    editor.childNodes.forEach((node) => {
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        const img = node.tagName === 'IMG' ? node : node.querySelector('img');
+        blocks.push({
+          tag: node.tagName.toLowerCase(),
+          text: node.innerText || '',
+          styles: node.getAttribute('style') || '',
+          hasImage: Boolean(img),
+          imageSrc: img ? img.getAttribute('src') : null,
+          html: node.outerHTML
+        });
+      } else if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) {
+        blocks.push({
+          tag: 'p',
+          text: node.textContent.trim(),
+          styles: '',
+          hasImage: false,
+          imageSrc: null,
+          html: `<p>${node.textContent.trim()}</p>`
+        });
+      }
+    });
+
+    const payload = {
+      version: "1.0",
+      generatedAt: new Date().toISOString(),
+      html: editor.innerHTML,
+      blocks: blocks
+    };
+
+    const formatted = JSON.stringify(payload, null, 2);
+    jsonOutput.value = formatted;
+    previewPane.innerHTML = payload.html;
+    sizeBadge.textContent = `${(new Blob([formatted]).size / 1024).toFixed(1)} KB`;
+  }
+
+  function switchTab(tab) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    jsonOutput.style.display = 'none';
+    previewPane.style.display = 'none';
+    snippetOutput.style.display = 'none';
+
+    if (tab === 'json') {
+      document.getElementById('tabJson').classList.add('active');
+      jsonOutput.style.display = 'block';
+    } else if (tab === 'preview') {
+      document.getElementById('tabPreview').classList.add('active');
+      previewPane.style.display = 'block';
+    } else {
+      document.getElementById('tabSnippet').classList.add('active');
+      snippetOutput.style.display = 'block';
+    }
+  }
+
+  function copyJSON() {
+    navigator.clipboard.writeText(jsonOutput.value);
+    const btn = document.getElementById('copyBtn');
+    btn.textContent = 'Copied!';
+    setTimeout(() => (btn.textContent = 'Copy JSON Code'), 1500);
+  }
+
+  function clearEditor() {
+    editor.innerHTML = '';
+    generateJSON();
+  }
+
+  // Initialize on load
+  generateJSON();
+</script>
+</body>
+</html>
