@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Universal Document & Media → JSON Creator</title>
+  <title>Universal Document, Scan, Camera & Media → JSON</title>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <style>
@@ -28,7 +28,7 @@
       min-height: 100vh;
     }
     header {
-      padding: 1rem 1.5rem;
+      padding: 0.85rem 1.25rem;
       background: var(--panel);
       border-bottom: 1px solid var(--border);
       display: flex;
@@ -37,7 +37,21 @@
       flex-wrap: wrap;
       gap: 0.75rem;
     }
-    header h1 { margin: 0; font-size: 1.15rem; }
+    header h1 { margin: 0; font-size: 1.1rem; }
+    .controls-group {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .controls-group select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.4rem 0.6rem;
+      font-size: 0.82rem;
+    }
     .container {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -169,7 +183,6 @@
       font-size: 0.82rem;
       border-bottom: 1px solid var(--border);
     }
-    /* Camera Modal */
     #cameraModal {
       display: none;
       position: fixed;
@@ -203,7 +216,11 @@
 
 <header>
   <h1>Universal Document, Scan, Camera & Media → JSON</h1>
-  <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+  <div class="controls-group">
+    <select id="outputShape" onchange="generateJSON()" title="Choose top-level JSON structure">
+      <option value="array">Top-Level Array [ ... ] (For Importers)</option>
+      <option value="object">Top-Level Object { ... } (For Custom Renderer)</option>
+    </select>
     <button class="btn-primary btn-warn" onclick="openCamera()">📷 Camera</button>
     <button class="btn-primary" onclick="clearEditor()">Clear Canvas</button>
     <button class="btn-primary btn-success" id="copyBtn" onclick="copyJSON()">Copy JSON Code</button>
@@ -212,7 +229,6 @@
 
 <div id="statusBanner"></div>
 
-<!-- CAMERA CAPTURE MODAL -->
 <div id="cameraModal">
   <div class="camera-box">
     <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -228,7 +244,6 @@
 </div>
 
 <div class="container">
-  <!-- LEFT: VISUAL EDITOR & UPLOADER -->
   <div class="card">
     <div class="card-header">
       <span>1. Content Canvas (Paste, Upload PDF/Image/Doc, or Snap Photo)</span>
@@ -283,11 +298,14 @@
           <input type="checkbox" id="scanEnhance" checked />
           <span>Scan/Contrast Boost</span>
         </label>
+        <label style="display:flex; align-items:center; gap:5px; font-size:0.8rem; cursor:pointer;">
+          <input type="checkbox" id="cleanWordTags" checked onchange="generateJSON()" />
+          <span>Clean Word/MSO Tags</span>
+        </label>
       </div>
     </div>
   </div>
 
-  <!-- RIGHT: JSON OUTPUT & LIVE RENDER PREVIEW -->
   <div class="card">
     <div class="card-header">
       <div class="tabs">
@@ -319,14 +337,20 @@
   snippetOutput.value = `<!-- 1. Add this container where you want the content to appear -->
 <div id="rendered-content"></div>
 
-<!-- 2. Paste your copied JSON into pageData -->
+<!-- 2. Works whether your JSON starts with [ ... ] or { ... } -->
 <script>
   const pageData = PASTE_YOUR_COPIED_JSON_HERE;
 
   function renderDesignFromJSON(data, targetElementId) {
     const container = document.getElementById(targetElementId);
-    if (!container || !data || !data.html) return;
-    let finalHtml = data.html;
+    if (!container || !data) return;
+
+    if (Array.isArray(data)) {
+      container.innerHTML = data.map(item => item.html || ("<p>" + (item.text || "") + "</p>")).join("");
+      return;
+    }
+
+    let finalHtml = data.html || "";
     if (data.assets) {
       Object.entries(data.assets).forEach(([key, dataUrl]) => {
         finalHtml = finalHtml.replaceAll("{{" + key + "}}", dataUrl);
@@ -353,6 +377,27 @@
     generateJSON();
   }
 
+  // Strip verbose Microsoft Word/Office attributes while keeping colors & text
+  function sanitizeWordHtml(containerEl) {
+    containerEl.querySelectorAll('o\\:p, meta, link').forEach(el => el.remove());
+    containerEl.querySelectorAll('*').forEach(el => {
+      const style = el.getAttribute('style');
+      if (style) {
+        const cleanedStyle = style
+          .split(';')
+          .map(s => s.trim())
+          .filter(s => s && !s.toLowerCase().startsWith('mso-'))
+          .join('; ');
+        if (cleanedStyle) {
+          el.setAttribute('style', cleanedStyle);
+        } else {
+          el.removeAttribute('style');
+        }
+      }
+      ['class', 'lang'].forEach(attr => el.removeAttribute(attr));
+    });
+  }
+
   editor.addEventListener('dragover', (e) => e.preventDefault());
   editor.addEventListener('drop', (e) => {
     e.preventDefault();
@@ -367,10 +412,14 @@
         handleFiles([item.getAsFile()]);
       }
     }
-    setTimeout(generateJSON, 50);
+    setTimeout(() => {
+      if (document.getElementById('cleanWordTags').checked) {
+        sanitizeWordHtml(editor);
+      }
+      generateJSON();
+    }, 80);
   });
 
-  // Camera controls
   async function openCamera() {
     try {
       cameraStream = await navigator.mediaDevices.getUserMedia({
@@ -431,7 +480,7 @@
       } else {
         const dataUrl = await readAsDataURL(file);
         insertAtCursor(
-          `<p><a href="${dataUrl}" download="${escapeHtml(file.name)}" data-filename="${escapeHtml(file.name)}" data-filetype="${escapeHtml(file.type || ext)}" style="display:inline-block;padding:8px 14px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:6px;color:#0f172a;text-decoration:none;font-weight:600;">📎 ${escapeHtml(file.name)} (${(file.size / 1024).toFixed(1)} KB)</a></p>`
+          `<p><a href="${dataUrl}" download="${escapeHtml(file.name)}" style="display:inline-block;padding:8px 14px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:6px;color:#0f172a;text-decoration:none;font-weight:600;">📎 ${escapeHtml(file.name)} (${(file.size / 1024).toFixed(1)} KB)</a></p>`
         );
         generateJSON();
       }
@@ -606,6 +655,10 @@
 
   function generateJSON() {
     const clone = editor.cloneNode(true);
+    if (document.getElementById('cleanWordTags').checked) {
+      sanitizeWordHtml(clone);
+    }
+
     const assets = {};
     let assetCount = 0;
 
@@ -639,13 +692,21 @@
       }
     });
 
-    const payload = {
-      version: "3.0",
-      generatedAt: new Date().toISOString(),
-      html: clone.innerHTML.trim(),
-      assets,
-      blocks
-    };
+    const shape = document.getElementById('outputShape').value;
+    const payload = shape === 'array'
+      ? (blocks.length ? blocks : [{
+          tag: 'div',
+          text: (clone.innerText || '').trim(),
+          styles: '',
+          html: clone.innerHTML.trim()
+        }])
+      : {
+          version: "3.1",
+          generatedAt: new Date().toISOString(),
+          html: clone.innerHTML.trim(),
+          assets,
+          blocks
+        };
 
     const formatted = JSON.stringify(payload, null, 2);
     jsonOutput.value = formatted;
@@ -656,11 +717,16 @@
   function renderFromManualJSONEdit() {
     try {
       const parsed = JSON.parse(jsonOutput.value);
-      let finalHtml = parsed.html || '';
-      if (parsed.assets) {
-        Object.entries(parsed.assets).forEach(([key, dataUrl]) => {
-          finalHtml = finalHtml.replaceAll(`{{${key}}}`, dataUrl);
-        });
+      let finalHtml = '';
+      if (Array.isArray(parsed)) {
+        finalHtml = parsed.map(item => item.html || `<p>${escapeHtml(item.text || '')}</p>`).join('');
+      } else {
+        finalHtml = parsed.html || '';
+        if (parsed.assets) {
+          Object.entries(parsed.assets).forEach(([key, dataUrl]) => {
+            finalHtml = finalHtml.replaceAll(`{{${key}}}`, dataUrl);
+          });
+        }
       }
       previewPane.innerHTML = finalHtml;
       editor.innerHTML = finalHtml;
