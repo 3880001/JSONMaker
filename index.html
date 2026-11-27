@@ -151,20 +151,6 @@
       color: #111827;
       overflow-y: auto;
     }
-    .attachment-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 8px 12px;
-      margin: 6px 0;
-      background: #f1f5f9;
-      border: 1px solid #cbd5e1;
-      border-radius: 6px;
-      color: #0f172a;
-      text-decoration: none;
-      font-size: 0.9rem;
-      font-weight: 500;
-    }
   </style>
 </head>
 <body>
@@ -215,8 +201,7 @@
     </div>
 
     <div id="editor" contenteditable="true" oninput="generateJSON()">
-      <h2 style="color: #1d4ed8;">Sample Heading</h2>
-      <p>Paste formatted text directly from Word, Google Docs, or any webpage—or drag and drop <b>images, PDFs, or files</b> right here.</p>
+      <p>Clear this text or paste your rich text / drop images here...</p>
     </div>
 
     <div class="drop-bar">
@@ -249,7 +234,6 @@
   const snippetOutput = document.getElementById('snippetOutput');
   const sizeBadge = document.getElementById('sizeBadge');
 
-  // Website renderer snippet users paste once into their target site
   snippetOutput.value = `<!-- 1. Add this container where you want the design to appear -->
 <div id="rendered-content"></div>
 
@@ -260,7 +244,13 @@
   function renderDesignFromJSON(data, targetElementId) {
     const container = document.getElementById(targetElementId);
     if (!container || !data || !data.html) return;
-    container.innerHTML = data.html;
+    let finalHtml = data.html;
+    if (data.assets) {
+      Object.entries(data.assets).forEach(([key, dataUrl]) => {
+        finalHtml = finalHtml.replaceAll("{{" + key + "}}", dataUrl);
+      });
+    }
+    container.innerHTML = finalHtml;
   }
 
   renderDesignFromJSON(pageData, "rendered-content");
@@ -272,16 +262,12 @@
     generateJSON();
   }
 
-  // Handle drag & drop directly into editor
   editor.addEventListener('dragover', (e) => e.preventDefault());
   editor.addEventListener('drop', (e) => {
     e.preventDefault();
-    if (e.dataTransfer.files.length) {
-      handleFiles(e.dataTransfer.files);
-    }
+    if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
   });
 
-  // Handle pasted images from clipboard
   editor.addEventListener('paste', (e) => {
     const items = (e.clipboardData || e.originalEvent.clipboardData).items;
     for (const item of items) {
@@ -299,14 +285,13 @@
       reader.onload = (e) => {
         const dataUrl = e.target.result;
         if (file.type.startsWith('image/')) {
-          compressImage(dataUrl, file.type, (optimizedUrl) => {
+          compressImage(dataUrl, (optimizedUrl) => {
             insertAtCursor(`<img src="${optimizedUrl}" alt="${file.name}" style="max-width:100%; border-radius:6px;" />`);
             generateJSON();
           });
         } else {
-          // Non-image files (PDF, DOCX, CSV, etc.) become downloadable embedded links
           insertAtCursor(
-            `<p><a class="attachment-pill" href="${dataUrl}" download="${file.name}" style="display:inline-block;padding:8px 12px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:6px;color:#0f172a;text-decoration:none;">📎 ${file.name} (${(file.size/1024).toFixed(1)} KB)</a></p>`
+            `<p><a href="${dataUrl}" download="${file.name}" style="display:inline-block;padding:8px 12px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:6px;color:#0f172a;text-decoration:none;">📎 ${file.name} (${(file.size/1024).toFixed(1)} KB)</a></p>`
           );
           generateJSON();
         }
@@ -315,19 +300,18 @@
     });
   }
 
-  // Resize huge photos slightly so JSON stays fast and lightweight for GitHub/web
-  function compressImage(dataUrl, mimeType, callback) {
+  // Convert images to lightweight WebP (max 900px width) to keep JSON ultra-compact
+  function compressImage(dataUrl, callback) {
     const img = new Image();
     img.onload = () => {
-      const maxWidth = 1200;
-      if (img.width <= maxWidth) return callback(dataUrl);
+      const maxWidth = 900;
+      const scale = img.width > maxWidth ? maxWidth / img.width : 1;
       const canvas = document.createElement('canvas');
-      const scale = maxWidth / img.width;
-      canvas.width = maxWidth;
-      canvas.height = img.height * scale;
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
       const ctx = canvas.getContext('2d');
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      callback(canvas.toDataURL(mimeType === 'image/png' ? 'image/png' : 'image/jpeg', 0.85));
+      callback(canvas.toDataURL('image/webp', 0.80));
     };
     img.src = dataUrl;
   }
@@ -337,18 +321,33 @@
     document.execCommand('insertHTML', false, html);
   }
 
-  // Convert editor DOM into structured JSON + exact visual HTML
+  // Deduplicate Base64 assets so each file is only stored once in JSON
   function generateJSON() {
+    const clone = editor.cloneNode(true);
+    const assets = {};
+    let assetCount = 0;
+
+    clone.querySelectorAll('img[src^="data:"]').forEach((img) => {
+      assetCount++;
+      const key = `asset_${assetCount}`;
+      assets[key] = img.getAttribute('src');
+      img.setAttribute('src', `{{${key}}}`);
+    });
+
+    clone.querySelectorAll('a[href^="data:"]').forEach((link) => {
+      assetCount++;
+      const key = `asset_${assetCount}`;
+      assets[key] = link.getAttribute('href');
+      link.setAttribute('href', `{{${key}}}`);
+    });
+
     const blocks = [];
-    editor.childNodes.forEach((node) => {
+    clone.childNodes.forEach((node) => {
       if (node.nodeType === Node.ELEMENT_NODE) {
-        const img = node.tagName === 'IMG' ? node : node.querySelector('img');
         blocks.push({
           tag: node.tagName.toLowerCase(),
           text: node.innerText || '',
           styles: node.getAttribute('style') || '',
-          hasImage: Boolean(img),
-          imageSrc: img ? img.getAttribute('src') : null,
           html: node.outerHTML
         });
       } else if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) {
@@ -356,23 +355,22 @@
           tag: 'p',
           text: node.textContent.trim(),
           styles: '',
-          hasImage: false,
-          imageSrc: null,
           html: `<p>${node.textContent.trim()}</p>`
         });
       }
     });
 
     const payload = {
-      version: "1.0",
+      version: "1.1",
       generatedAt: new Date().toISOString(),
-      html: editor.innerHTML,
+      html: clone.innerHTML,
+      assets: assets,
       blocks: blocks
     };
 
     const formatted = JSON.stringify(payload, null, 2);
     jsonOutput.value = formatted;
-    previewPane.innerHTML = payload.html;
+    previewPane.innerHTML = editor.innerHTML;
     sizeBadge.textContent = `${(new Blob([formatted]).size / 1024).toFixed(1)} KB`;
   }
 
@@ -406,7 +404,6 @@
     generateJSON();
   }
 
-  // Initialize on load
   generateJSON();
 </script>
 </body>
