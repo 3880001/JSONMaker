@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Universal Document, Scan, Camera & Media → JSON</title>
+  <title>Universal Document, Quiz & Rich Content → JSON Creator</title>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <style>
@@ -49,8 +49,9 @@
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 6px;
-      padding: 0.4rem 0.6rem;
-      font-size: 0.82rem;
+      padding: 0.42rem 0.65rem;
+      font-size: 0.83rem;
+      font-weight: 600;
     }
     .container {
       display: grid;
@@ -183,6 +184,16 @@
       font-size: 0.82rem;
       border-bottom: 1px solid var(--border);
     }
+    .quiz-card {
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      background: #f8fafc;
+    }
+    .quiz-q { font-weight: 700; color: #0f172a; margin-bottom: 8px; }
+    .quiz-opt { padding: 4px 8px; border-radius: 5px; margin: 3px 0; font-size: 0.9rem; }
+    .quiz-opt.correct { background: #dcfce7; color: #166534; font-weight: 600; border: 1px solid #86efac; }
     #cameraModal {
       display: none;
       position: fixed;
@@ -215,14 +226,15 @@
 <body>
 
 <header>
-  <h1>Universal Document, Scan, Camera & Media → JSON</h1>
+  <h1>Universal Document, Quiz & Rich Content → JSON</h1>
   <div class="controls-group">
-    <select id="outputShape" onchange="generateJSON()" title="Choose top-level JSON structure">
-      <option value="array">Top-Level Array [ ... ] (For Importers)</option>
-      <option value="object">Top-Level Object { ... } (For Custom Renderer)</option>
+    <select id="outputMode" onchange="generateJSON()" title="Choose JSON output format">
+      <option value="quiz">Quiz Questions JSON [ { questionText, options, correctOptionIndex } ]</option>
+      <option value="rich_object">Webpage Rich Content & Design { html, assets, blocks }</option>
     </select>
     <button class="btn-primary btn-warn" onclick="openCamera()">📷 Camera</button>
-    <button class="btn-primary" onclick="clearEditor()">Clear Canvas</button>
+    <button class="btn-primary" onclick="loadQuizSample()">Sample Quiz</button>
+    <button class="btn-primary" onclick="clearEditor()">Clear</button>
     <button class="btn-primary btn-success" id="copyBtn" onclick="copyJSON()">Copy JSON Code</button>
   </div>
 </header>
@@ -232,7 +244,7 @@
 <div id="cameraModal">
   <div class="camera-box">
     <div style="display:flex; justify-content:space-between; align-items:center;">
-      <b>Capture Document or Photo</b>
+      <b>Capture Document or Question Sheet</b>
       <button class="tab-btn" onclick="closeCamera()">✕ Close</button>
     </div>
     <video id="cameraVideo" autoplay playsinline></video>
@@ -246,7 +258,7 @@
 <div class="container">
   <div class="card">
     <div class="card-header">
-      <span>1. Content Canvas (Paste, Upload PDF/Image/Doc, or Snap Photo)</span>
+      <span>1. Paste Text / Questions or Upload PDF, Image, Scan, Doc</span>
       <span style="font-size:0.75rem; color:var(--muted);">Auto-syncs to JSON</span>
     </div>
 
@@ -279,24 +291,17 @@
       <button onclick="fmt('insertUnorderedList')">• List</button>
     </div>
 
-    <div id="editor" contenteditable="true" oninput="generateJSON()">
-      <p>Paste rich text, upload any document (PDF, image, scan, text/CSV/other files), or click <b>📷 Camera</b>.</p>
-    </div>
+    <div id="editor" contenteditable="true" oninput="generateJSON()"></div>
 
     <div class="drop-bar">
       <div class="drop-row">
-        <span><b>Upload Any File:</b></span>
+        <span><b>Upload Any File (PDF, Image, Scan, Text, Doc):</b></span>
         <input type="file" id="fileInput" multiple accept="*/*" onchange="handleFiles(this.files)" style="max-width:240px;" />
       </div>
       <div class="drop-row">
-        <select id="docMode" style="background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:5px; padding:0.3rem 0.5rem; font-size:0.82rem;">
-          <option value="visual_and_text">Visual Document/Image + Extracted Text</option>
-          <option value="visual_only">Exact Visual/File Only (Fastest, No OCR)</option>
-          <option value="text_only">Clean Extracted Text Only</option>
-        </select>
         <label style="display:flex; align-items:center; gap:5px; font-size:0.8rem; cursor:pointer;">
           <input type="checkbox" id="scanEnhance" checked />
-          <span>Scan/Contrast Boost</span>
+          <span>Scan/Contrast Boost (for photos/scans)</span>
         </label>
         <label style="display:flex; align-items:center; gap:5px; font-size:0.8rem; cursor:pointer;">
           <input type="checkbox" id="cleanWordTags" checked onchange="generateJSON()" />
@@ -310,15 +315,15 @@
     <div class="card-header">
       <div class="tabs">
         <button class="tab-btn active" id="tabJson" onclick="switchTab('json')">JSON Output</button>
-        <button class="tab-btn" id="tabPreview" onclick="switchTab('preview')">Live Webpage Render</button>
-        <button class="tab-btn" id="tabSnippet" onclick="switchTab('snippet')">Website Renderer Code</button>
+        <button class="tab-btn" id="tabPreview" onclick="switchTab('preview')">Live Preview</button>
+        <button class="tab-btn" id="tabHelp" onclick="switchTab('help')">Formatting & Renderer Guide</button>
       </div>
-      <span id="sizeBadge" style="font-size:0.75rem; color:var(--muted);">0 KB</span>
+      <span id="sizeBadge" style="font-size:0.75rem; color:var(--muted);">0 items</span>
     </div>
 
     <textarea id="jsonOutput" oninput="renderFromManualJSONEdit()"></textarea>
     <div id="previewPane"></div>
-    <textarea id="snippetOutput" readonly style="display:none; color:#a7f3d0;"></textarea>
+    <textarea id="helpOutput" readonly style="display:none; color:#a7f3d0;"></textarea>
   </div>
 </div>
 
@@ -329,36 +334,48 @@
   const editor = document.getElementById('editor');
   const jsonOutput = document.getElementById('jsonOutput');
   const previewPane = document.getElementById('previewPane');
-  const snippetOutput = document.getElementById('snippetOutput');
+  const helpOutput = document.getElementById('helpOutput');
   const sizeBadge = document.getElementById('sizeBadge');
   const statusBanner = document.getElementById('statusBanner');
   let cameraStream = null;
 
-  snippetOutput.value = `<!-- 1. Add this container where you want the content to appear -->
-<div id="rendered-content"></div>
+  helpOutput.value = `=== 1. QUIZ QUESTIONS MODE (Default) ===
+Paste from Word, PDF, image/scan, or type questions like:
 
-<!-- 2. Works whether your JSON starts with [ ... ] or { ... } -->
+1. Which planet is closest to the Sun?
+A) Venus
+B) Mercury *
+C) Mars
+D) Earth
+
+(Or put "Answer: B" or "Answer: Mercury" on a line below the options, or highlight/bold the correct answer in Word!)
+
+Output generated:
+[
+  {
+    "questionText": "Which planet is closest to the Sun?",
+    "options": ["Venus", "Mercury", "Mars", "Earth"],
+    "correctOptionIndex": 1
+  }
+]
+
+=== 2. WEBPAGE RICH CONTENT MODE ===
+Switch the top dropdown to "Webpage Rich Content & Design" and paste this snippet into your webpage:
+
+<div id="rendered-content"></div>
 <script>
   const pageData = PASTE_YOUR_COPIED_JSON_HERE;
-
-  function renderDesignFromJSON(data, targetElementId) {
-    const container = document.getElementById(targetElementId);
-    if (!container || !data) return;
-
-    if (Array.isArray(data)) {
-      container.innerHTML = data.map(item => item.html || ("<p>" + (item.text || "") + "</p>")).join("");
-      return;
-    }
-
-    let finalHtml = data.html || "";
+  function renderDesignFromJSON(data, targetId) {
+    const el = document.getElementById(targetId);
+    if (!el || !data) return;
+    let html = data.html || "";
     if (data.assets) {
-      Object.entries(data.assets).forEach(([key, dataUrl]) => {
-        finalHtml = finalHtml.replaceAll("{{" + key + "}}", dataUrl);
+      Object.entries(data.assets).forEach(([k, v]) => {
+        html = html.replaceAll("{{" + k + "}}", v);
       });
     }
-    container.innerHTML = finalHtml;
+    el.innerHTML = html;
   }
-
   renderDesignFromJSON(pageData, "rendered-content");
 <\/script>`;
 
@@ -377,7 +394,25 @@
     generateJSON();
   }
 
-  // Strip verbose Microsoft Word/Office attributes while keeping colors & text
+  function loadQuizSample() {
+    editor.innerHTML = `
+      <p>1. Which planet is closest to the Sun?</p>
+      <p>A) Venus</p>
+      <p>B) Mercury *</p>
+      <p>C) Mars</p>
+      <p>D) Earth</p>
+      <p><br></p>
+      <p>2. મારા ક્લાસનું average result સૌથી વધારે છે! — What does "સૌથી વધારે" mean?</p>
+      <p>A) Lowest</p>
+      <p>B) Average</p>
+      <p>C) Highest</p>
+      <p>D) Equal</p>
+      <p>Answer: C</p>
+    `;
+    generateJSON();
+  }
+
+  // Strip verbose Microsoft Word/Office attributes while keeping colors, bold, and text
   function sanitizeWordHtml(containerEl) {
     containerEl.querySelectorAll('o\\:p, meta, link').forEach(el => el.remove());
     containerEl.querySelectorAll('*').forEach(el => {
@@ -420,6 +455,7 @@
     }, 80);
   });
 
+  // Camera capture
   async function openCamera() {
     try {
       cameraStream = await navigator.mediaDevices.getUserMedia({
@@ -428,7 +464,7 @@
       document.getElementById('cameraVideo').srcObject = cameraStream;
       document.getElementById('cameraModal').style.display = 'flex';
     } catch (err) {
-      alert('Camera access was blocked or unavailable. You can still upload a photo or scan using "Upload Any File".');
+      alert('Camera access was blocked or unavailable. Use "Upload Any File" to select a photo or scan.');
     }
   }
 
@@ -446,7 +482,7 @@
     canvas.width = video.videoWidth || 1280;
     canvas.height = video.videoHeight || 720;
     canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
     closeCamera();
 
     fetch(dataUrl)
@@ -458,8 +494,8 @@
   }
 
   async function handleFiles(files) {
-    const mode = document.getElementById('docMode').value;
     const enhance = document.getElementById('scanEnhance').checked;
+    const mode = document.getElementById('outputMode').value;
 
     for (const file of Array.from(files)) {
       const ext = (file.name.split('.').pop() || '').toLowerCase();
@@ -470,12 +506,11 @@
         await processImageFile(file, mode, enhance);
       } else if (['txt', 'csv', 'md', 'json', 'log', 'xml', 'html'].includes(ext) || file.type.startsWith('text/')) {
         const textContent = await file.text();
-        insertAtCursor(
-          `<div style="border:1px solid #cbd5e1;background:#f8fafc;padding:14px;border-radius:8px;margin:10px 0;">
-            <div style="font-weight:700;margin-bottom:6px;color:#0f172a;">📄 ${escapeHtml(file.name)}</div>
-            <pre style="white-space:pre-wrap;margin:0;font-size:13px;color:#1e293b;">${escapeHtml(textContent)}</pre>
-          </div>`
-        );
+        const linesHtml = textContent
+          .split(/\r?\n/)
+          .map(line => `<p>${escapeHtml(line)}</p>`)
+          .join('');
+        insertAtCursor(linesHtml);
         generateJSON();
       } else {
         const dataUrl = await readAsDataURL(file);
@@ -492,142 +527,97 @@
     setStatus(`Reading PDF "${file.name}"...`);
     const arrayBuffer = await file.arrayBuffer();
     const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-    const maxPages = Math.min(pdf.numPages, 10);
+    const maxPages = Math.min(pdf.numPages, 15);
 
     for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
-      setStatus(`Processing PDF "${file.name}" — page ${pageNum} of ${maxPages}...`);
+      setStatus(`Extracting PDF "${file.name}" — page ${pageNum} of ${maxPages}...`);
       const page = await pdf.getPage(pageNum);
       const textContent = await page.getTextContent();
-      const extractedText = textContent.items.map(item => item.str).join(' ').replace(/\s+/g, ' ').trim();
 
-      const viewport = page.getViewport({ scale: 1.3 });
-      const canvas = document.createElement('canvas');
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
-      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-      const pageImageUrl = canvas.toDataURL('image/webp', 0.8);
+      // Reconstruct lines based on Y coordinate so quiz options stay on separate lines
+      let lastY = null;
+      let lines = [];
+      let currentLine = '';
 
-      let pageHtml = `<div style="border:1px solid #cbd5e1;border-radius:10px;padding:16px;margin:12px 0;background:#ffffff;">
-        <div style="font-size:12px;color:#64748b;margin-bottom:8px;">${escapeHtml(file.name)} • Page ${pageNum}</div>`;
+      textContent.items.forEach(item => {
+        const y = Math.round(item.transform[5]);
+        if (lastY !== null && Math.abs(y - lastY) > 4) {
+          if (currentLine.trim()) lines.push(currentLine.trim());
+          currentLine = item.str;
+        } else {
+          currentLine += (currentLine ? ' ' : '') + item.str;
+        }
+        lastY = y;
+      });
+      if (currentLine.trim()) lines.push(currentLine.trim());
 
-      if (mode !== 'text_only') {
-        pageHtml += `<img src="${pageImageUrl}" alt="${escapeHtml(file.name)} Page ${pageNum}" style="max-width:100%;height:auto;border-radius:6px;display:block;margin:0 auto 10px auto;" />`;
+      if (mode === 'quiz') {
+        insertAtCursor(lines.map(l => `<p>${escapeHtml(l)}</p>`).join(''));
+      } else {
+        const viewport = page.getViewport({ scale: 1.3 });
+        const canvas = document.createElement('canvas');
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+        const pageImageUrl = canvas.toDataURL('image/webp', 0.82);
+
+        insertAtCursor(
+          `<div style="border:1px solid #cbd5e1;border-radius:10px;padding:16px;margin:12px 0;background:#ffffff;">
+            <img src="${pageImageUrl}" alt="${escapeHtml(file.name)} Page ${pageNum}" style="max-width:100%;height:auto;border-radius:6px;display:block;margin:0 auto 10px auto;" />
+            ${lines.map(l => `<p style="margin:4px 0;">${escapeHtml(l)}</p>`).join('')}
+          </div>`
+        );
       }
-      if (mode !== 'visual_only' && extractedText) {
-        pageHtml += `<p style="color:#111827;font-size:14px;line-height:1.5;margin:0;">${escapeHtml(extractedText)}</p>`;
-      }
-      pageHtml += `</div>`;
-      insertAtCursor(pageHtml);
     }
     generateJSON();
   }
 
   async function processImageFile(file, mode, enhance) {
-    setStatus(`Preparing "${file.name}"...`);
+    setStatus(`Scanning "${file.name}"...`);
     const rawDataUrl = await readAsDataURL(file);
     const optimizedUrl = await optimizeImage(rawDataUrl, enhance);
 
-    if (mode === 'visual_only') {
-      insertAtCursor(`<img src="${optimizedUrl}" alt="${escapeHtml(file.name)}" style="max-width:100%;border-radius:6px;" />`);
-      generateJSON();
-      return;
-    }
-
-    const lines = await runCleanOCR(optimizedUrl, file.name);
-    const colors = await extractImagePalette(optimizedUrl);
-    const formattedLines = buildFormattedLines(lines, colors);
-
-    if (mode === 'text_only') {
-      insertAtCursor(
-        `<div style="border:3px solid ${colors.accent};background:${colors.bg};padding:20px;border-radius:10px;margin:10px 0;">
-          ${formattedLines || '<p>No readable text detected.</p>'}
-        </div>`
-      );
-    } else {
-      insertAtCursor(
-        `<div style="border:3px solid ${colors.accent};background:${colors.bg};padding:18px;border-radius:10px;text-align:center;max-width:680px;margin:12px auto;">
-          <img src="${optimizedUrl}" alt="${escapeHtml(file.name)}" style="max-width:100%;height:auto;border-radius:6px;display:block;margin:0 auto 14px auto;" />
-          <div style="border-top:1px solid #e2e8f0;padding-top:10px;">${formattedLines}</div>
-        </div>`
-      );
-    }
-    generateJSON();
-  }
-
-  function cleanOCRLine(raw) {
-    let s = raw.replace(/\s+/g, ' ').trim();
-    s = s.replace(/^[\[\(\|•\-\–—*~]+|[\]\)\|•\-\–—*~]+$/g, '').trim();
-    if (s.length < 3) return '';
-    const alphaCount = (s.match(/[A-Za-z\u0900-\u097F\u0A80-\u0AFF0-9]/g) || []).length;
-    if (alphaCount < 2) return '';
-    if (/^(Re\s+कदर|3\s+INVITATION\s+9|\[13\s+ts\s+2)$/i.test(s)) return '';
-    return s;
-  }
-
-  async function runCleanOCR(imageUrl, fileName) {
-    setStatus(`Extracting text from "${fileName}"...`);
     try {
-      const worker = await Tesseract.createWorker(['eng', 'hin']);
-      const ret = await worker.recognize(imageUrl);
+      const worker = await Tesseract.createWorker(['eng', 'guj', 'hin']);
+      const ret = await worker.recognize(optimizedUrl);
       await worker.terminate();
-      return ret.data.lines.map(l => cleanOCRLine(l.text)).filter(Boolean);
+
+      const cleanLines = ret.data.lines
+        .map(l => l.text.replace(/\s+/g, ' ').trim())
+        .filter(t => t.length > 1);
+
+      if (mode === 'quiz') {
+        insertAtCursor(cleanLines.map(l => `<p>${escapeHtml(l)}</p>`).join(''));
+      } else {
+        insertAtCursor(
+          `<div style="border:2px solid #cbd5e1;padding:16px;border-radius:10px;margin:10px 0;">
+            <img src="${optimizedUrl}" alt="${escapeHtml(file.name)}" style="max-width:100%;border-radius:6px;display:block;margin:0 auto 12px auto;" />
+            ${cleanLines.map(l => `<p style="margin:4px 0;">${escapeHtml(l)}</p>`).join('')}
+          </div>`
+        );
+      }
     } catch (err) {
       console.error(err);
-      return [];
+      insertAtCursor(`<img src="${optimizedUrl}" alt="${escapeHtml(file.name)}" style="max-width:100%;" />`);
     }
-  }
-
-  function buildFormattedLines(lines, colors) {
-    return lines.map((line, idx) => {
-      if (/invitation|आमंत्रण/i.test(line)) {
-        return `<h2 style="color:${colors.accent};margin:8px 0;font-weight:700;">${escapeHtml(line)}</h2>`;
-      }
-      if (idx === 0 && line.length < 50) {
-        return `<h3 style="color:${colors.accent};margin:6px 0;font-weight:700;">${escapeHtml(line)}</h3>`;
-      }
-      return `<p style="color:${colors.darkText};margin:6px 0;font-size:15px;">${escapeHtml(line)}</p>`;
-    }).join('\n');
-  }
-
-  function extractImagePalette(dataUrl) {
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        canvas.width = 100;
-        canvas.height = 100;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, 100, 100);
-        const borderPixel = ctx.getImageData(4, 4, 1, 1).data;
-        const bgPixel = ctx.getImageData(15, 50, 1, 1).data;
-        const toHex = (r, g, b) => '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
-        const isWhite = (r, g, b) => r > 240 && g > 240 && b > 240;
-
-        resolve({
-          accent: isWhite(borderPixel[0], borderPixel[1], borderPixel[2]) ? '#1da1b8' : toHex(borderPixel[0], borderPixel[1], borderPixel[2]),
-          bg: isWhite(bgPixel[0], bgPixel[1], bgPixel[2]) ? '#ffffff' : toHex(bgPixel[0], bgPixel[1], bgPixel[2]),
-          darkText: '#1e293b'
-        });
-      };
-      img.src = dataUrl;
-    });
+    generateJSON();
   }
 
   function optimizeImage(dataUrl, enhance) {
     return new Promise((resolve) => {
       const img = new Image();
       img.onload = () => {
-        const maxWidth = 960;
+        const maxWidth = 1100;
         const scale = img.width > maxWidth ? maxWidth / img.width : 1;
         const canvas = document.createElement('canvas');
         canvas.width = Math.round(img.width * scale);
         canvas.height = Math.round(img.height * scale);
         const ctx = canvas.getContext('2d');
         if (enhance) {
-          ctx.filter = 'contrast(1.15) brightness(1.03)';
+          ctx.filter = 'contrast(1.18) brightness(1.03)';
         }
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/webp', 0.82));
+        resolve(canvas.toDataURL('image/webp', 0.84));
       };
       img.src = dataUrl;
     });
@@ -653,7 +643,131 @@
     document.execCommand('insertHTML', false, html);
   }
 
+  // Parse editor lines into the exact quiz schema:
+  // [{ "questionText": "...", "options": ["...", "..."], "correctOptionIndex": 0 }]
+  function parseQuizQuestionsFromEditor() {
+    // Extract line-by-line text along with whether the line was highlighted/bolded as correct
+    const rawLines = [];
+    const blockEls = editor.querySelectorAll('p, div, li, h1, h2, h3, h4');
+
+    if (blockEls.length > 0) {
+      blockEls.forEach(el => {
+        if (el.querySelector('p, div, li')) return; // skip wrapper divs
+        const txt = (el.innerText || '').replace(/\s+/g, ' ').trim();
+        if (!txt) return;
+        const html = el.innerHTML || '';
+        const isHighlighted = /background-color\s*:\s*(?!transparent|rgba\(0,\s*0,\s*0,\s*0\)|#fff|#ffffff|white)/i.test(html) ||
+                              /<(b|strong|mark)\b/i.test(html);
+        rawLines.push({ text: txt, isHighlighted });
+      });
+    } else {
+      (editor.innerText || '').split(/\r?\n/).forEach(line => {
+        const txt = line.trim();
+        if (txt) rawLines.push({ text: txt, isHighlighted: false });
+      });
+    }
+
+    const questions = [];
+    let current = null;
+
+    const optionRegex = /^(?:[\(\[]?([A-Da-d1-4])[\)\]\.\:\-])\s+(.*)$/;
+    const answerRegex = /^(?:ans(?:wer)?|correct(?:\s+answer)?)\s*[\:\-\=]\s*(.+)$/i;
+    const questionNumRegex = /^(?:Q\s*)?\d+[\)\.\:\-]\s+(.*)$/i;
+
+    for (const item of rawLines) {
+      let line = item.text;
+
+      // Check for explicit "Answer: B" or "Answer: Mercury" line
+      const ansMatch = line.match(answerRegex);
+      if (ansMatch && current) {
+        const ansVal = ansMatch[1].trim();
+        const letterMatch = ansVal.match(/^[\(\[]?([A-Da-d1-4])[\)\]\.]?$/);
+        if (letterMatch) {
+          const code = letterMatch[1].toUpperCase();
+          const idx = ['A', 'B', 'C', 'D'].indexOf(code);
+          current.correctOptionIndex = idx !== -1 ? idx : parseInt(code, 10) - 1;
+        } else {
+          const foundIdx = current.options.findIndex(
+            opt => opt.toLowerCase() === ansVal.toLowerCase()
+          );
+          if (foundIdx !== -1) current.correctOptionIndex = foundIdx;
+        }
+        continue;
+      }
+
+      // Check for option line (A) ..., B. ..., 1) ... when inside a question)
+      const optMatch = line.match(optionRegex);
+      const isLetterOption = optMatch && /^[A-Da-d]$/.test(optMatch[1]);
+      const isNumberOption = optMatch && /^[1-4]$/.test(optMatch[1]) && current && current.questionText && !line.endsWith('?');
+
+      if (current && (isLetterOption || isNumberOption)) {
+        let optText = optMatch[2].trim();
+        let isCorrect = item.isHighlighted;
+
+        if (/\*+$/.test(optText) || /\(correct\)/i.test(optText) || /^✓|✔/.test(optText)) {
+          isCorrect = true;
+          optText = optText.replace(/\*+$/g, '').replace(/\(correct\)/ig, '').replace(/^[✓✔]\s*/, '').trim();
+        }
+
+        current.options.push(optText);
+        if (isCorrect) {
+          current.correctOptionIndex = current.options.length - 1;
+        }
+        continue;
+      }
+
+      // Otherwise treat as a new question
+      if (current && current.questionText) {
+        if (current.options.length === 0) current.options = ["Option 1", "Option 2"];
+        if (current.correctOptionIndex < 0 || current.correctOptionIndex >= current.options.length) {
+          current.correctOptionIndex = 0;
+        }
+        questions.push(current);
+      }
+
+      const qStrip = line.match(questionNumRegex);
+      current = {
+        questionText: qStrip ? qStrip[1].trim() : line,
+        options: [],
+        correctOptionIndex: 0
+      };
+    }
+
+    if (current && current.questionText) {
+      if (current.options.length === 0) current.options = ["Option 1", "Option 2"];
+      if (current.correctOptionIndex < 0 || current.correctOptionIndex >= current.options.length) {
+        current.correctOptionIndex = 0;
+      }
+      questions.push(current);
+    }
+
+    return questions;
+  }
+
   function generateJSON() {
+    const mode = document.getElementById('outputMode').value;
+
+    if (mode === 'quiz') {
+      const quizArray = parseQuizQuestionsFromEditor();
+      const formatted = JSON.stringify(quizArray, null, 2);
+      jsonOutput.value = formatted;
+      sizeBadge.textContent = `${quizArray.length} question${quizArray.length === 1 ? '' : 's'}`;
+
+      // Render visual quiz preview
+      previewPane.innerHTML = quizArray.map((q, idx) => `
+        <div class="quiz-card">
+          <div class="quiz-q">${idx + 1}. ${escapeHtml(q.questionText)}</div>
+          ${q.options.map((opt, oIdx) => `
+            <div class="quiz-opt ${oIdx === q.correctOptionIndex ? 'correct' : ''}">
+              ${String.fromCharCode(65 + oIdx)}) ${escapeHtml(opt)} ${oIdx === q.correctOptionIndex ? '✓' : ''}
+            </div>
+          `).join('')}
+        </div>
+      `).join('') || '<p style="color:#64748b;">No questions detected yet. Paste questions or upload a PDF/image.</p>';
+      return;
+    }
+
+    // Webpage Rich Content Mode
     const clone = editor.cloneNode(true);
     if (document.getElementById('cleanWordTags').checked) {
       sanitizeWordHtml(clone);
@@ -669,19 +783,8 @@
       img.setAttribute('src', `{{${key}}}`);
     });
 
-    clone.querySelectorAll('a[href^="data:"]').forEach((link) => {
-      assetCount++;
-      const key = `asset_${assetCount}`;
-      assets[key] = link.getAttribute('href');
-      link.setAttribute('href', `{{${key}}}`);
-    });
-
     const blocks = [];
-    const targetNodes = clone.children.length === 1 && clone.children[0].tagName === 'DIV'
-      ? clone.children[0].childNodes
-      : clone.childNodes;
-
-    targetNodes.forEach((node) => {
+    clone.childNodes.forEach((node) => {
       if (node.nodeType === Node.ELEMENT_NODE) {
         blocks.push({
           tag: node.tagName.toLowerCase(),
@@ -692,21 +795,13 @@
       }
     });
 
-    const shape = document.getElementById('outputShape').value;
-    const payload = shape === 'array'
-      ? (blocks.length ? blocks : [{
-          tag: 'div',
-          text: (clone.innerText || '').trim(),
-          styles: '',
-          html: clone.innerHTML.trim()
-        }])
-      : {
-          version: "3.1",
-          generatedAt: new Date().toISOString(),
-          html: clone.innerHTML.trim(),
-          assets,
-          blocks
-        };
+    const payload = {
+      version: "4.0",
+      generatedAt: new Date().toISOString(),
+      html: clone.innerHTML.trim(),
+      assets,
+      blocks
+    };
 
     const formatted = JSON.stringify(payload, null, 2);
     jsonOutput.value = formatted;
@@ -717,21 +812,28 @@
   function renderFromManualJSONEdit() {
     try {
       const parsed = JSON.parse(jsonOutput.value);
-      let finalHtml = '';
       if (Array.isArray(parsed)) {
-        finalHtml = parsed.map(item => item.html || `<p>${escapeHtml(item.text || '')}</p>`).join('');
-      } else {
-        finalHtml = parsed.html || '';
+        previewPane.innerHTML = parsed.map((q, idx) => `
+          <div class="quiz-card">
+            <div class="quiz-q">${idx + 1}. ${escapeHtml(q.questionText || '')}</div>
+            ${(q.options || []).map((opt, oIdx) => `
+              <div class="quiz-opt ${oIdx === q.correctOptionIndex ? 'correct' : ''}">
+                ${String.fromCharCode(65 + oIdx)}) ${escapeHtml(opt)} ${oIdx === q.correctOptionIndex ? '✓' : ''}
+              </div>
+            `).join('')}
+          </div>
+        `).join('');
+      } else if (parsed && parsed.html) {
+        let finalHtml = parsed.html;
         if (parsed.assets) {
           Object.entries(parsed.assets).forEach(([key, dataUrl]) => {
             finalHtml = finalHtml.replaceAll(`{{${key}}}`, dataUrl);
           });
         }
+        previewPane.innerHTML = finalHtml;
       }
-      previewPane.innerHTML = finalHtml;
-      editor.innerHTML = finalHtml;
     } catch (e) {
-      // Ignore incomplete JSON while typing/pasting
+      // Ignore while editing JSON
     }
   }
 
@@ -739,7 +841,7 @@
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
     jsonOutput.style.display = 'none';
     previewPane.style.display = 'none';
-    snippetOutput.style.display = 'none';
+    helpOutput.style.display = 'none';
 
     if (tab === 'json') {
       document.getElementById('tabJson').classList.add('active');
@@ -748,8 +850,8 @@
       document.getElementById('tabPreview').classList.add('active');
       previewPane.style.display = 'block';
     } else {
-      document.getElementById('tabSnippet').classList.add('active');
-      snippetOutput.style.display = 'block';
+      document.getElementById('tabHelp').classList.add('active');
+      helpOutput.style.display = 'block';
     }
   }
 
@@ -765,7 +867,7 @@
     generateJSON();
   }
 
-  generateJSON();
+  loadQuizSample();
 </script>
 </body>
 </html>
